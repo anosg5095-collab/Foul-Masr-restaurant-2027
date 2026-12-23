@@ -1946,9 +1946,9 @@
 
                 <div class="detail-notes-box">
                     <div class="detail-section-label">
-                        <span>📝 ملاحظات خاصة على هذا الصنف (اختياري)</span>
+                        <span>📝 اكتب ملاحظاتك علي الطلب</span>
                     </div>
-                    <textarea id="detailItemNotes" class="detail-notes-input" placeholder="اكتب أي إضافة أو تعديل تفضله (مثلاً: بدون شطة، زيادة طحينة، عيش محمص...)"></textarea>
+                    <textarea id="detailItemNotes" class="detail-notes-input" placeholder="اكتب ملاحظاتك علي الطلب"></textarea>
                 </div>
             </div>
 
@@ -2056,7 +2056,7 @@
                 <input type="text" id="uName" placeholder="الاسم بالكامل">
                 <input type="tel" id="uPhone" placeholder="رقم الجوال">
                 <input type="text" id="uAddr" placeholder="العنوان بالتفصيل (الحي - الشارع - رقم المبنى)">
-                <input type="text" id="uNotes" placeholder="ملاحظات عامة على الطلب...">
+                <input type="text" id="uNotes" placeholder="اكتب ملاحظاتك علي الطلب">
             </div>
 
             <button type="button" class="submit-btn" onclick="sendToWA()">تأكيد الطلب</button>
@@ -2529,9 +2529,7 @@
 
         function getMediumPriceVariant(variants) {
             if (!variants.length) return { label: '', price: 0 };
-            const mediumVariant = variants.find(v => v.label.includes('وسط'));
-            if (mediumVariant) return mediumVariant;
-            return variants[Math.floor((variants.length - 1) / 2)];
+            return variants.reduce((minVar, cur) => (cur.price < minVar.price ? cur : minVar), variants[0]);
         }
 
         function mapRowsToMenu(parsedRows) {
@@ -2559,6 +2557,7 @@
                             variants.push({ label: sc.label, price: p });
                         }
                     });
+                    variants.sort((a, b) => a.price - b.price);
                 }
 
                 const hasSizes = variants.length > 1 || (variants.length === 1 && variants[0].label !== '');
@@ -2586,7 +2585,9 @@
                 if (!url || seen.has(url)) return;
                 seen.add(url);
                 const img = new Image();
+                img.loading = 'eager';
                 img.decoding = 'async';
+                img.fetchPriority = 'high';
                 img.src = url;
             };
             queueUrl(`${IMAGES_PATH}logosu.png`);
@@ -2656,6 +2657,18 @@
         async function initApp() {
             syncFixedLayoutOffset();
 
+            Object.keys(BRANCHES).forEach(key => {
+                try {
+                    const cachedRaw = localStorage.getItem(CACHE_PREFIX + key);
+                    if (cachedRaw) {
+                        const cached = JSON.parse(cachedRaw);
+                        if (Array.isArray(cached) && cached.length) {
+                            branchMenus[key] = cached;
+                        }
+                    }
+                } catch (e) {}
+            });
+
             const dataReadyPromise = Promise.all(
                 Object.keys(BRANCHES).map(key => fetchBranchSheet(key))
             );
@@ -2680,7 +2693,7 @@
             document.getElementById('branch-selector-overlay').style.display = 'flex';
         }
 
-        async function selectBranch(branchKey) {
+        function selectBranch(branchKey) {
             if (!BRANCHES[branchKey]) return;
 
             if (cart.length > 0 && currentBranchKey !== branchKey) {
@@ -2722,9 +2735,15 @@
             activeCategory = '';
             clearSearch(false);
 
-            await syncFirebaseAdminState();
             renderNav();
             syncFixedLayoutOffset();
+            warmImagesFast(menuData);
+
+            syncFirebaseAdminState().then(() => {
+                if (currentBranchKey === branchKey) {
+                    refreshCurrentMenuView();
+                }
+            });
 
             fetchBranchSheet(branchKey).then(updated => {
                 if (updated && updated.length && currentBranchKey === branchKey) {
@@ -2734,6 +2753,7 @@
                         selectedFlavor: ''
                     }));
                     renderNav();
+                    warmImagesFast(menuData);
                 }
             });
         }
@@ -2760,7 +2780,7 @@
             document.getElementById('catNav').innerHTML = orderedCats.map((catName, idx) => `
                 <div class="cat-item ${idx === activeIdx ? 'active' : ''}" onclick="filterCat(this, ${idx})">
                     <div class="cat-img-box">
-                        <img src="${IMAGES_PATH}${catName}.jpg" onerror="this.onerror=null; this.src='${IMAGES_PATH}default.jpg';" loading="eager" decoding="async">
+                        <img src="${IMAGES_PATH}${catName}.jpg" onerror="this.onerror=null; this.src='${IMAGES_PATH}default.jpg';" loading="eager" decoding="async" fetchpriority="high">
                     </div>
                     <span>${catName}</span>
                 </div>`).join('');
@@ -2896,7 +2916,7 @@
                 return `
                 <div class="food-card ${available ? '' : 'unavailable'}" data-id="${item.id}" onclick="openItemDetail(${item.id})">
                     <div class="item-img-box">
-                        <img src="${item.img}" onerror="this.src='${IMAGES_PATH}default.jpg'" loading="eager" decoding="async" alt="${item.name}">
+                        <img src="${item.img}" onerror="this.src='${IMAGES_PATH}default.jpg'" loading="eager" decoding="async" fetchpriority="high" alt="${item.name}">
                     </div>
                     <div class="food-info">
                         <div class="food-top-row">
